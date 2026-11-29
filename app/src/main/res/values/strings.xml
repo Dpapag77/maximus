@@ -1,0 +1,3 @@
+<resources>
+    <string name="tapper_desc">Lets Maximus press the voice mode button in the Claude app for you after you say your wake word. It only works inside the Claude app, only acts right after the wake word (or when you test or teach it), and saves nothing except which button to press.</string>
+</resources>

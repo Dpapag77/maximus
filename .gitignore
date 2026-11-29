@@ -1,0 +1,15 @@
+# Build output
+/build/
+/app/build/
+/.gradle/
+local.properties
+*.apk
+*.aab
+
+# Signing keys stay private
+*.jks
+*.keystore
+keystore.properties
+
+# The speech model is downloaded by scripts/get-model.sh
+/app/src/main/assets/model/
