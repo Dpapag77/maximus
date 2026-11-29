@@ -78,9 +78,13 @@ public class WakeService extends Service implements RecognitionListener {
     static volatile String status = "Off";
     static volatile String lastHeard = "";
     static volatile int triggers;
+    /** Voice match score of the last wake word heard (-1 = not checked). */
+    static volatile float lastScore = -1;
 
     private static final Handler main = new Handler(Looper.getMainLooper());
     private Model model;
+    private org.vosk.SpeakerModel spkModel;
+    private Pattern learned;   // how the recognizer hears YOU say the wake word (from training)
     private SpeechService speech;
     private boolean paused;
     private long resumeAt;
@@ -151,17 +155,16 @@ public class WakeService extends Service implements RecognitionListener {
         setStatus("Loading voice model…");
         new Thread(() -> {
             try {
-                File dir = new File(getFilesDir(), "model");
-                File marker = new File(dir, ".version");
-                if (!marker.exists() || !MODEL_VERSION.equals(read(marker))) {
-                    deleteTree(dir);
-                    copyAssets(getAssets(), "model", dir);
-                    try (OutputStream o = new FileOutputStream(marker)) { o.write(MODEL_VERSION.getBytes()); }
-                }
+                File dir = Models.ensure(this, Models.SPEECH, Models.SPEECH_VERSION);
                 Model m = new Model(dir.getAbsolutePath());
+                org.vosk.SpeakerModel sm = null;
+                try { sm = new org.vosk.SpeakerModel(Models.ensure(this, Models.SPEAKER, Models.SPEAKER_VERSION).getAbsolutePath()); }
+                catch (Throwable ignored) { }
+                org.vosk.SpeakerModel spk = sm;
                 main.post(() -> {
-                    if (!running) { m.close(); return; }
+                    if (!running) { m.close(); if (spk != null) spk.close(); return; }
                     model = m;
+                    spkModel = spk;
                     startListening();
                 });
             } catch (Throwable t) {
@@ -187,7 +190,15 @@ public class WakeService extends Service implements RecognitionListener {
                 while ((w = br.readLine()) != null) if (!w.trim().isEmpty()) g.put(w.trim());
             }
             g.put("[unk]");
+            // Learned versions of how you say it, only used with the voice check on.
+            learned = null;
+            if (VoiceMatch.active(this)) {
+                StringBuilder lb = new StringBuilder();
+                for (String v : Prefs.variants(this)) { if (lb.length() > 0) lb.append('|'); lb.append(Pattern.quote(v)); }
+                if (lb.length() > 0) learned = Pattern.compile("\\b(" + lb + ")\\b");
+            }
             Recognizer rec = new Recognizer(model, 16000f, g.toString());
+            if (spkModel != null && VoiceMatch.active(this)) rec.setSpeakerModel(spkModel);
             speech = new SpeechService(rec, 16000f);
             speech.startListening(this);
             paused = false;
@@ -212,8 +223,8 @@ public class WakeService extends Service implements RecognitionListener {
     // Only finished sentences count: half-heard partial guesses flicker through
     // "hey claude" far too often while people are just talking.
     @Override public void onPartialResult(String hyp) { }
-    @Override public void onResult(String hyp) { check(field(hyp, "text")); }
-    @Override public void onFinalResult(String hyp) { check(field(hyp, "text")); }
+    @Override public void onResult(String hyp) { check(field(hyp, "text"), hyp); }
+    @Override public void onFinalResult(String hyp) { check(field(hyp, "text"), hyp); }
     @Override public void onError(Exception e) {
         stopListening();
         setStatus("Mic error, retrying…");
@@ -221,14 +232,28 @@ public class WakeService extends Service implements RecognitionListener {
     }
     @Override public void onTimeout() { stopListening(); startListening(); }
 
-    private void check(String text) {
+    private void check(String text, String hyp) {
         if (text == null || text.isEmpty() || paused) return;
         String t = text.replace("[unk]", "·").trim();
         if (!t.replace("·", "").trim().isEmpty()) {
             lastHeard = t;
             pokeUi();
         }
-        if (fire.matcher(text.toLowerCase()).find()) trigger();
+        String low = text.toLowerCase();
+        if (!fire.matcher(low).find() && (learned == null || !learned.matcher(low).find())) return;
+        if (VoiceMatch.active(this)) {
+            float[] v = VoiceMatch.vector(hyp);
+            if (v != null) {
+                // No vector means the clip was too short to judge: let it through.
+                float score = VoiceMatch.cosine(v, Prefs.voiceprint(this));
+                lastScore = score;
+                if (score < VoiceMatch.threshold(this)) {
+                    setStatus("Heard the wake word, but not your voice. Still listening");
+                    return;
+                }
+            }
+        }
+        trigger();
     }
 
     // ---------- the wake-up ----------
@@ -561,6 +586,7 @@ public class WakeService extends Service implements RecognitionListener {
         stopListening();
         hideOverlay();
         if (model != null) { model.close(); model = null; }
+        if (spkModel != null) { spkModel.close(); spkModel = null; }
         setStatus("Off");
         super.onDestroy();
     }

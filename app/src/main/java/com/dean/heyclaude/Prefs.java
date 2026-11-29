@@ -57,6 +57,37 @@ final class Prefs {
     /** Where the car was when it last disconnected: "lat,lng,timeMillis". */
     static String parked(Context c) { return p(c).getString("parked", ""); }
     static void parked(Context c, String v) { p(c).edit().putString("parked", v).apply(); }
+    /** Your voiceprint from "Teach my voice", or null if not trained. */
+    static float[] voiceprint(Context c) {
+        String s = p(c).getString("voiceprint", "");
+        if (s.isEmpty()) return null;
+        String[] a = s.split(",");
+        float[] v = new float[a.length];
+        try { for (int i = 0; i < a.length; i++) v[i] = Float.parseFloat(a[i]); } catch (Exception e) { return null; }
+        return v;
+    }
+    static void voiceprint(Context c, float[] v) {
+        StringBuilder b = new StringBuilder();
+        if (v != null) for (float x : v) { if (b.length() > 0) b.append(','); b.append(x); }
+        p(c).edit().putString("voiceprint", b.toString()).putLong("voiceAt", System.currentTimeMillis()).apply();
+    }
+    static long voiceAt(Context c) { return p(c).getLong("voiceAt", 0); }
+    /** Only wake up for the trained voice. */
+    static boolean voiceOnly(Context c) { return p(c).getBoolean("voiceOnly", false); }
+    static void voiceOnly(Context c, boolean v) { p(c).edit().putBoolean("voiceOnly", v).apply(); }
+    /** 0 relaxed, 1 normal, 2 strict. */
+    static int voiceLevel(Context c) { return p(c).getInt("voiceLevel", 1); }
+    static void voiceLevel(Context c, int v) { p(c).edit().putInt("voiceLevel", v).apply(); }
+    /** How the recognizer heard YOU say the wake word during training (e.g. "hey cloud"). */
+    static java.util.List<String> variants(Context c) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (!p(c).getString("variantsFor", "").equals(phrase(c))) return out;
+        for (String v : p(c).getString("variants", "").split("\\|")) if (!v.isEmpty()) out.add(v);
+        return out;
+    }
+    static void variants(Context c, java.util.List<String> v) {
+        p(c).edit().putString("variants", String.join("|", v)).putString("variantsFor", phrase(c)).apply();
+    }
     static void car(Context c, String address, String name) {
         p(c).edit().putString("carAddress", address).putString("carName", name).apply();
     }

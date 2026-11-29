@@ -40,7 +40,9 @@ public class MainActivity extends Activity implements WakeService.Listener {
     private static final int C_TEXT = 0xFFF3EDE7, C_MUTED = 0xFFA89F96, C_CARD = 0xFF221D19,
             C_ACCENT = 0xFFE8875B, C_OK = 0xFF7DC48F;
     private float dp;
-    private TextView phraseTv, carTv;
+    private TextView phraseTv, carTv, voiceTv;
+    private Switch voiceSw;
+    private RadioGroup levelRg;
     private TextView contactsTv, smsTv, callTv, locTv, notifAccessTv, emergencyTv, nameTv, cmdTv;
     private Switch carSw;
     private static volatile Set<String> vocab;
@@ -146,6 +148,59 @@ public class MainActivity extends Activity implements WakeService.Listener {
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(52));
         tl.topMargin = px(12);
         voice.addView(test, tl);
+
+        // ---- your voice card ----
+        LinearLayout vc = card(root);
+        vc.addView(heading("Your voice"));
+        voiceTv = text("", 14, C_MUTED);
+        voiceTv.setPadding(0, 0, 0, px(8));
+        vc.addView(voiceTv);
+        Button teachVoice = button("Teach my voice", true);
+        teachVoice.setOnClickListener(v -> startActivity(new Intent(this, TeachActivity.class)));
+        vc.addView(teachVoice, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(52)));
+        voiceSw = new Switch(this);
+        voiceSw.setText("Only wake up for my voice");
+        voiceSw.setTextColor(C_TEXT);
+        voiceSw.setTextSize(16);
+        voiceSw.setPadding(0, px(12), 0, px(4));
+        voiceSw.setChecked(Prefs.voiceOnly(this));
+        voiceSw.setOnCheckedChangeListener((cb, on) -> {
+            if (on && Prefs.voiceprint(this) == null) { cb.setChecked(false); toast("Tap “Teach my voice” first."); return; }
+            Prefs.voiceOnly(this, on);
+            reloadListener();
+            onUpdate();
+        });
+        vc.addView(voiceSw);
+        TextView lvlHint = text("How picky should it be?", 14, C_TEXT);
+        lvlHint.setPadding(0, px(8), 0, 0);
+        vc.addView(lvlHint);
+        levelRg = new RadioGroup(this);
+        levelRg.setOrientation(RadioGroup.HORIZONTAL);
+        String[] lv = {"Relaxed", "Normal", "Strict"};
+        for (int i = 0; i < lv.length; i++) {
+            RadioButton r = radio(lv[i]);
+            r.setTag(i);
+            levelRg.addView(r);
+            if (i == Prefs.voiceLevel(this)) r.setChecked(true);
+        }
+        levelRg.setOnCheckedChangeListener((g, idv) -> {
+            RadioButton r = g.findViewById(idv);
+            if (r != null && r.isChecked()) Prefs.voiceLevel(this, (Integer) r.getTag());
+        });
+        vc.addView(levelRg);
+        vc.addView(pad(text("If it ignores you sometimes, pick Relaxed or teach it again in the car. "
+                + "If other people can still wake it, pick Strict. It saves only a list of numbers "
+                + "describing your voice, never recordings, and it all stays on your phone.", 13, C_MUTED), 4, 8));
+        Button forgetVoice = button("Forget my voice", false);
+        forgetVoice.setOnClickListener(v -> {
+            Prefs.voiceprint(this, null);
+            Prefs.variants(this, new ArrayList<>());
+            Prefs.voiceOnly(this, false);
+            reloadListener();
+            onUpdate();
+            toast("Forgot your voice.");
+        });
+        vc.addView(forgetVoice, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(48)));
 
         // ---- wake word card ----
         LinearLayout ww = card(root);
@@ -402,6 +457,14 @@ public class MainActivity extends Activity implements WakeService.Listener {
                 + (WakeService.triggers > 0 ? "   ·   Fired " + WakeService.triggers + "×" : "")
                 : "Tap Start, then say “" + cap(Prefs.phrase(this)) + "”.");
         phraseTv.setText("“" + cap(Prefs.phrase(this)) + "”");
+        boolean trained = Prefs.voiceprint(this) != null;
+        String when = trained ? android.text.format.DateFormat.getMediumDateFormat(this).format(new java.util.Date(Prefs.voiceAt(this))) : "";
+        float sc = WakeService.lastScore;
+        voiceTv.setText(!trained ? "Not trained yet. Teach it your voice so passengers, the radio and the TV can't wake it."
+                : "Trained on " + when + (Prefs.voiceOnly(this) ? ". Only your voice wakes it." : ". Voice check is off.")
+                + (sc >= 0 && Prefs.voiceOnly(this) ? "\nLast wake word sounded " + Math.round(sc * 100) + "% like you (needs "
+                + Math.round(VoiceMatch.threshold(this) * 100) + "%)." : ""));
+        if (voiceSw.isChecked() != Prefs.voiceOnly(this)) voiceSw.setChecked(Prefs.voiceOnly(this));
         setState(contactsTv, has(Manifest.permission.READ_CONTACTS));
         setState(smsTv, has(Manifest.permission.SEND_SMS));
         setState(callTv, has(Manifest.permission.CALL_PHONE));
@@ -514,6 +577,11 @@ public class MainActivity extends Activity implements WakeService.Listener {
         } catch (Exception ignored) { }
         vocab = s;
         return s;
+    }
+
+    private void reloadListener() {
+        if (WakeService.running)
+            startService(new Intent(this, WakeService.class).setAction(WakeService.ACTION_RELOAD));
     }
 
     private void setPhrase(String p) {

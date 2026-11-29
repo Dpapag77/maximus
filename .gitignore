@@ -13,3 +13,4 @@ keystore.properties
 
 # The speech model is downloaded by scripts/get-model.sh
 /app/src/main/assets/model/
+/app/src/main/assets/spk/
