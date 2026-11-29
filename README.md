@@ -33,6 +33,7 @@ Also:
 - **Car mode**: starts listening when your car's Bluetooth connects, stops when it disconnects.
 - **Reads texts out loud** while it's listening, and lets you reply by voice.
 - **Your own wake word**: "Hey Jarvis", "Okay Buddy", whatever you like.
+- **Teach my voice**: say the wake word 5 times and read 3 short sentences, and Maximus only wakes up for you, not passengers, the radio or the TV. It saves a short list of numbers describing your voice, never recordings, and it stays on your phone.
 - **Goodbye chime** when a Claude voice chat ends, so you know it's listening again.
 
 ## Is it safe? What do the permissions do?
@@ -71,7 +72,7 @@ Tip: to use it with your phone locked, make your car a trusted device (on a Pixe
 Needs JDK 17 and the Android SDK (platform 35).
 
 ```bash
-./scripts/get-model.sh          # downloads the offline speech model (~40 MB)
+./scripts/get-model.sh          # downloads the offline speech and speaker models (~55 MB)
 gradle assembleDebug            # APK ends up in app/build/outputs/apk/debug/
 ```
 
@@ -86,7 +87,7 @@ keyPassword=...
 
 ## Credits
 
-- Offline speech recognition: [Vosk](https://alphacephei.com/vosk/) (Apache 2.0).
+- Offline speech recognition and speaker model: [Vosk](https://alphacephei.com/vosk/) (Apache 2.0).
 
 ## License
 
